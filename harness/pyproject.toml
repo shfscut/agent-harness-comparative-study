@@ -1,0 +1,23 @@
+[project]
+name = "py-tiny-claw"
+version = "0.1.0"
+description = "go-tiny-claw（极客时间《从 0 开始构建 Agent Harness》）的 Python 完整实现"
+readme = "README.md"
+requires-python = ">=3.13.9"
+dependencies = [
+    "anthropic>=0.122.0",
+    "openai>=3.1.0",
+    "requests>=2.32.0",
+]
+
+[project.scripts]
+tiny-claw = "tiny_claw.main:main"
+tiny-claw-bench = "tiny_claw.bench:main"
+tiny-claw-agentops = "tiny_claw.agentops:main"
+
+[tool.uv.build-backend]
+module-name = "tiny_claw"
+
+[build-system]
+requires = ["uv_build>=0.11.29,<0.12.0"]
+build-backend = "uv_build"
