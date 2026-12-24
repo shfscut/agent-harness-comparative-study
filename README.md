@@ -9,6 +9,7 @@
 ```
 harness/       完整的 Python Harness 实现（py-tiny-claw，对应课程最终版，覆盖全部 22 讲）
 dimensions/    按设计维度整理的课程总结，以及每个维度的对比问题清单
+comparisons/   按 Agent 分目录的对比笔记，文件名和 dimensions/ 对应（如 claude-code/03-tools.md）
 ```
 
 ## 怎么用
@@ -26,7 +27,7 @@ dimensions/    按设计维度整理的课程总结，以及每个维度的对�
 | | 04 大脑接入：抽象 Provider 接口 | [模型适配层](dimensions/02-model-provider.md) | ✅ |
 | 第二章 极简工具与物理交互 | 05 构建 Tool Registry 与分发机制 | [工具系统](dimensions/03-tools.md) | ✅ |
 | | 06 大道至简：最简工具集法则与 YOLO 执行 | [工具系统](dimensions/03-tools.md) | ✅ |
-| | 07 容错艺术：多级模糊匹配的 Edit 工具 | 工具系统 | ⏳ |
+| | 07 容错艺术：多级模糊匹配的 Edit 工具 | [工具系统](dimensions/03-tools.md) | ✅ |
 | | 08 并发提效：单轮并行调用多个工具 | 工具系统 / 主循环 | ⏳ |
 | | 09 飞书集成：接入飞书机器人事件流 | 交互渠道 | ⏳ |
 | 第三章 上下文工程体系 | 10 提示词组装：AGENTS.md 与 Skills | 提示词组装 | ⏳ |
@@ -50,4 +51,4 @@ dimensions/    按设计维度整理的课程总结，以及每个维度的对�
 | 架构 | Harness = 微型 OS：模型是 CPU，上下文是 RAM，本地操作是外设；分为 Provider / Registry / Context / Engine 四大模块 |
 | 主循环 | 原生 Tool Calling 的 ReAct `while True`，退出条件只有“没有 tool_calls”；可选的 Thinking 阶段（去掉工具再调一次） |
 | 模型适配 | 中立的内部 Message + 每种协议一个适配器（Claude / OpenAI 兼容）；同步调用，不流式、不重试 |
-| 工具 | 字典式 Registry，所有错误都转成 Observation；极简原语 read / write / bash；YOLO 直接执行 |
+| 工具 | 字典式 Registry，所有错误都转成 Observation；极简原语 read / write / bash / edit；YOLO 直接执行；edit 用 4 级模糊匹配（精确 → 换行归一 → Trim → 逐行去缩进），并强制唯一 |
