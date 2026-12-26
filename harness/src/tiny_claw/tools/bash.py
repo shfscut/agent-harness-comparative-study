@@ -50,7 +50,8 @@ class BashTool(BaseTool):
                 timeout=TIMEOUT_SECONDS,
             )
         except subprocess.TimeoutExpired as e:
-            partial = (e.stdout or "") + (e.stderr or "")
+            # 即使 text=True，TimeoutExpired 里的输出也可能是 bytes，需要先解码
+            partial = _to_text(e.stdout) + _to_text(e.stderr)
             return f"{partial}\n[警告: 命令执行超时({TIMEOUT_SECONDS}s)，已被系统强制终止。]"
 
         output_str = proc.stdout + proc.stderr
@@ -65,3 +66,9 @@ class BashTool(BaseTool):
             return f"{output_str[:MAX_LEN]}\n\n...[终端输出过长，已截断至前 {MAX_LEN} 字节]..."
 
         return output_str
+
+
+def _to_text(data: str | bytes | None) -> str:
+    if data is None:
+        return ""
+    return data.decode("utf-8", errors="replace") if isinstance(data, bytes) else data
