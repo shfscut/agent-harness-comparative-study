@@ -1,12 +1,11 @@
 # 维度 3：工具系统（Tool Registry 与工具集设计）
 
-> 对应课程：05｜动作延伸：构建强扩展性的 Tool Registry 与分发机制；06｜大道至简：解密 OpenClaw 最简工具集法则与 YOLO 执行哲学；07｜容错艺术：多级模糊匹配的 Edit 工具
-> （08 并发执行学完后补充）
+> 对应课程：05｜动作延伸：构建强扩展性的 Tool Registry 与分发机制；06｜大道至简：解密 OpenClaw 最简工具集法则与 YOLO 执行哲学；07｜容错艺术：多级模糊匹配的 Edit 工具；08｜并发提效：如何让 Agent 在单轮中并行调用多个互相独立的工具？
 > 课程代码：`ch05/…/tools/`、`ch06/…/tools/`；最终版：[`harness/src/tiny_claw/tools/`](../harness/src/tiny_claw/tools)
 
 ## 一句话结论
 
-**工具 = `name + definition(JSON Schema) + execute(args_json) -> str`；Registry 是一个字典，负责路由并兜住所有错误。工具集刻意保持最少：只有 read / write / bash，第 7 讲加了带多级模糊匹配的 edit，而且直接执行（YOLO），不做确认。**
+**工具 = `name + definition(JSON Schema) + execute(args_json) -> str`；Registry 是一个字典，负责路由并兜住所有错误。工具集刻意保持最少：只有 read / write / bash，第 7 讲加了带多级模糊匹配的 edit，而且直接执行（YOLO），不做确认。同一轮里的多个工具调用并发执行（第 8 讲），结果按原顺序回填。**
 
 ## 3.1 Tool 抽象与 Registry（第 5 讲）
 
@@ -92,12 +91,73 @@ def fuzzy_replace(content, old, new):
 
 另外：不检查 `old == new`；不要求“先读后改”；不返回 diff 或修改的行号，模型看不到改动结果；成功后也不告诉模型是第几级匹配命中的。
 
-## 3.4 从代码里能看到的局限（对比时重点关注）
+## 3.4 单轮并发执行多个工具（第 8 讲）
+
+> 本节依据课程正文（极客时间第 08 讲）和最终版代码 [`engine/loop.py`](../harness/src/tiny_claw/engine/loop.py) 整理。
+
+**问题**：模型支持 Parallel Tool Calling，一次返回多个 tool_call（比如同时读 4 个文件），但第 2 讲的主循环是 `for` 串行执行，耗时是各工具之和。网络请求类工具（fetch_url）尤其慢。
+
+**课程的核心假设：独立性假设**
+
+- 模型在**同一轮**里发出的多个调用，Harness 一律视为**互不依赖**，直接并行执行。
+- 理由：经过 RLHF 的模型知道有先后依赖的操作要分两轮发（先 write_file，拿到结果后再 bash）。
+- 模型真的在同一轮里发了有依赖的调用，导致报错，那是模型的规划问题。按第 6 讲的 YOLO + 自纠错思路，错误原样返回，模型下一轮会改成分步执行。
+
+**实现：Fork-Join**
+
+```go
+observationMsgs := make([]schema.Message, len(actionResp.ToolCalls)) // 1. 预分配结果切片
+var wg sync.WaitGroup
+for i, toolCall := range actionResp.ToolCalls {
+    wg.Add(1)
+    go func(idx int, call schema.ToolCall) {          // 2. 每个调用一个 goroutine，idx/call 作为参数传入
+        defer wg.Done()
+        result := e.registry.Execute(ctx, call)
+        observationMsgs[idx] = Message{...}           // 3. 写自己的下标，不用加锁
+    }(i, toolCall)
+}
+wg.Wait()                                            // 4. Join：等全部完成
+contextHistory = append(contextHistory, observationMsgs...) // 5. 按原顺序追加
+```
+
+课程强调的三个细节：
+
+1. **闭包变量捕获**：Go 1.22 之前在 for 循环里直接用循环变量，所有 goroutine 都会拿到最后一个值，所以要通过参数传入。
+2. **无锁聚合**：预分配切片，每个 goroutine 只写自己的下标，不需要 Mutex。
+3. **结果顺序和请求顺序一致**：模型发出 `[A, B]`，期望收到 `[ResultA, ResultB]`。乱序追加可能让模型读错。预分配切片顺带保证了顺序。
+
+耗时从“各工具之和”降到“最慢的那个工具”。
+
+**思维实验：如果同一轮里有数据竞争怎么办？**（课程讨论了，但**代码没有实现**）
+
+场景：小模型在同一轮里对同一个文件既 `edit_file` 又 `read_file`，或者两个 `edit_file` 同时改一个文件。
+
+| 方案 | 做法 | 能解决 | 解决不了 |
+|---|---|---|---|
+| 按路径加 RWMutex | 分发时解析 `path`，读拿 RLock，写拿 Lock | 同一时刻的读写互斥（单次 I/O 的原子性） | **先读后写**的 TOCTOU（A 读完、写之前被 B 改了）；**先写后读**的 happens-before 顺序依赖 |
+| **只读并发、涉写串行** | Harness 检查本批调用：全部只读就并发，有任何写操作就退化为顺序执行 | 绝大多数场景的性能和正确性，复杂度很低 | — |
+
+课程的观点：长任务天然分成**探索阶段**（read / list / grep，彼此独立，适合并发）和**执行阶段**（edit / write / 命令，有依赖，不该并发）。与其在底层用锁修补，不如从源头限制并发的适用范围。
+
+作者在留言区补充：只读属性可以在注册时静态声明（例如给 `ToolDefinition` 加 `IsReadOnly`，read_file 设为 true，write_file / bash 设为 false）；不认识的工具按顺序执行。本讲代码**故意省略**了这个判断，测试用例只用了互不干扰的并发读。
+
+**思考题：并发上限**
+
+模型一次发 50 个网络请求可能触发对方限流。答案是用**带缓冲的 channel 当信号量**：`sem := make(chan struct{}, 5)`，启动 goroutine 前 `sem <- struct{}{}`（满了就阻塞，形成背压），goroutine 结束时 `<-sem` 释放，WaitGroup 的聚合逻辑不变。
+
+**Python 版的对应实现**（`_run_tools_concurrently`）：
+
+- `ThreadPoolExecutor(max_workers=len(calls))`，有几个调用就开几个线程，**同样没有并发上限**。
+- 每个任务用 `contextvars.copy_context().run` 提交，这样工具执行的 Trace Span 能挂到当前 Turn 下（第 19 讲的需要）。工作线程不会自动继承调用方的 contextvars。
+- 工具是 I/O 密集型，GIL 影响不大。
+
+## 3.5 从代码里能看到的局限（对比时重点关注）
 
 - 截断策略比较粗糙：只保留开头部分。对于日志、测试输出这类关键信息在末尾的内容不友好；也不支持 offset/limit 分段读取。
 - `write_file` 只能整文件覆盖：改一行也要输出整个文件，既费 token 又容易出错。这正是第 7 讲引入 `edit_file` 的原因（见 3.3）。
 - bash 每次都启动新进程，`cd`、环境变量不会保留到下一次调用；不支持后台进程或长时间运行的服务。
 - 截断按 Python 字符数计算（Go 版按字节计算），两种语言的行为略有差异。
+- 并发没有“只读并发、涉写串行”的判断，也没有并发上限：同一轮里两个 edit 改同一个文件会有竞争，一次发几十个网络请求也不限流。
 
 ## 学习其他 Agent 时的对比问题
 
@@ -111,3 +171,4 @@ def fuzzy_replace(content, old, new):
 8. **扩展性**：支持 MCP、插件或自定义工具吗？工具是否按需加载（延迟加载、按需检索），以避免一次给模型太多工具？
 9. **读文件**：是否带行号、是否支持 offset/limit、能否读取图片或 PDF、是否记录“已读过”的状态，用来防止盲写？
 10. **Edit 容错细节**：模糊匹配有几级？会不会把 `new_text` 重新缩进到原文的缩进？是否保留原文件的换行风格（CRLF）和编码？多处匹配时是报错还是提供 `replace_all`？成功后是否返回 diff 或 snippet 给模型确认？是否要求“先读后改”，或检查文件在读取之后有没有被外部修改？
+11. **并发调度**：同一轮多个调用是全部并行、全部串行，还是按工具属性（只读/写）分批？只读属性由谁判断（静态声明，还是按输入动态判断，例如 bash 命令是否只读）？有没有并发上限？结果按请求顺序还是完成顺序返回？

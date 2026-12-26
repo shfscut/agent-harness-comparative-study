@@ -147,13 +147,22 @@ findActualString(file, old):
 
 所有失败都转成 `is_error: true` 的 tool_result 交给模型，这一点和课程的“错误即 Observation”一致。
 
-## 8. 并发（提前看第 8 讲）
+## 8. 并发（对应第 8 讲）
 
 `src/services/tools/toolOrchestration.ts`：
 
 - `partitionToolCalls()` 把一轮里的多个工具调用按顺序切成批次：**连续的 `isConcurrencySafe` 调用合成一批并行执行**，非安全的调用单独一批串行执行。
 - 并发上限默认 10（`CLAUDE_CODE_MAX_TOOL_USE_CONCURRENCY`）。
 - 工具可以返回 `contextModifier` 修改后续上下文；并行批次里的修改在批次结束后按顺序应用。
+
+**和课程对比**：课程第 8 讲的代码基于“独立性假设”全部并行，但在思维实验里推荐了“只读并发、涉写串行”，并把它留给读者自己实现。Claude Code 实现的正是这个策略，而且更细：
+
+| | 课程思维实验 | Claude Code |
+|---|---|---|
+| 分批粒度 | 整批：只要有一个写操作，整批串行 | 按顺序切成多段：连续的只读调用合成一批并行，遇到写操作就单独串行，之后的只读调用再合成新的一批 |
+| 只读判断 | 注册时静态声明 `IsReadOnly` | `isConcurrencySafe(input)` **按本次输入判断**。Bash 会解析命令，`ls`、`cat` 能并行，`rm` 不能；输入解析失败时按不安全处理 |
+| 并发上限 | 思考题：带缓冲 channel 做信号量 | 默认 10，可配置 |
+| 文件竞争 | 讨论了按路径 RWMutex，但指出它解决不了 TOCTOU | 不加路径锁；靠串行执行写操作，加上 Edit 自己的 `readFileState` 检查（读过之后文件被改了就拒绝写入）来防 TOCTOU |
 
 ## 总结：两种设计哲学
 

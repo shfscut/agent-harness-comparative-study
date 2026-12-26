@@ -28,16 +28,16 @@ comparisons/   按 Agent 分目录的对比笔记，文件名和 dimensions/ 对
 | 第二章 极简工具与物理交互 | 05 构建 Tool Registry 与分发机制 | [工具系统](dimensions/03-tools.md) | ✅ |
 | | 06 大道至简：最简工具集法则与 YOLO 执行 | [工具系统](dimensions/03-tools.md) | ✅ |
 | | 07 容错艺术：多级模糊匹配的 Edit 工具 | [工具系统](dimensions/03-tools.md) | ✅ |
-| | 08 并发提效：单轮并行调用多个工具 | 工具系统 / 主循环 | ⏳ |
-| | 09 飞书集成：接入飞书机器人事件流 | 交互渠道 | ⏳ |
-| 第三章 上下文工程体系 | 10 提示词组装：AGENTS.md 与 Skills | 提示词组装 | ⏳ |
-| | 11 会话管理：Session 隔离与 Working Memory | 会话与工作记忆 | ⏳ |
-| | 12 突破内存：阶梯降级的 Context Compaction | 上下文压缩 | ⏳ |
-| | 13 记忆沉淀：基于文件系统的持久化记忆与待办 | 持久化记忆与计划 | ⏳ |
-| | 14 错误自愈：Error Recovery 提示模板注入 | 错误自愈 | ⏳ |
-| 第四章 稳定性控制与多智能体 | 15 行为干预：防死循环的 System Reminders | 防死循环 | ⏳ |
-| | 16 防御纵深：Middleware 高危命令拦截与人工审批 | 安全与审批 | ⏳ |
-| | 17 任务委派：Subagent 隔离上下文 | 多智能体 | ⏳ |
+| | 08 并发提效：单轮并行调用多个工具 | [工具系统](dimensions/03-tools.md) | ✅ |
+| | 09 飞书集成：接入飞书机器人事件流 | [交互渠道](dimensions/04-channels.md) | ✅ |
+| 第三章 上下文工程体系 | 10 提示词组装：AGENTS.md 与 Skills | [提示词组装](dimensions/05-prompt-composer.md) | ✅ |
+| | 11 会话管理：Session 隔离与 Working Memory | [会话与工作记忆](dimensions/06-session-memory.md) | ✅ |
+| | 12 突破内存：阶梯降级的 Context Compaction | [上下文压缩](dimensions/07-context-compaction.md) | ✅ |
+| | 13 记忆沉淀：基于文件系统的持久化记忆与待办 | [持久化记忆与计划](dimensions/08-persistent-memory-plan.md) | ✅ |
+| | 14 错误自愈：Error Recovery 提示模板注入 | [错误自愈](dimensions/09-error-recovery.md) | ✅ |
+| 第四章 稳定性控制与多智能体 | 15 行为干预：防死循环的 System Reminders | [防死循环](dimensions/10-system-reminders.md) | ✅ |
+| | 16 防御纵深：Middleware 高危命令拦截与人工审批 | [安全与审批](dimensions/11-security-approval.md) | ✅ |
+| | 17 任务委派：Subagent 隔离上下文 | [多智能体](dimensions/12-multi-agent.md) | ✅ |
 | 第五章 可观测性与科学度量 | 18 成本与状态追踪：Token 与耗时 | 可观测性 | ⏳ |
 | | 19 洞察黑盒：Tracing 复盘决策路径 | 可观测性 | ⏳ |
 | | 20 科学度量：Benchmark 自动化评估 | 评估 | ⏳ |
@@ -51,4 +51,13 @@ comparisons/   按 Agent 分目录的对比笔记，文件名和 dimensions/ 对
 | 架构 | Harness = 微型 OS：模型是 CPU，上下文是 RAM，本地操作是外设；分为 Provider / Registry / Context / Engine 四大模块 |
 | 主循环 | 原生 Tool Calling 的 ReAct `while True`，退出条件只有“没有 tool_calls”；可选的 Thinking 阶段（去掉工具再调一次） |
 | 模型适配 | 中立的内部 Message + 每种协议一个适配器（Claude / OpenAI 兼容）；同步调用，不流式、不重试 |
-| 工具 | 字典式 Registry，所有错误都转成 Observation；极简原语 read / write / bash / edit；YOLO 直接执行；edit 用 4 级模糊匹配（精确 → 换行归一 → Trim → 逐行去缩进），并强制唯一 |
+| 工具 | 字典式 Registry，所有错误都转成 Observation；极简原语 read / write / bash / edit；YOLO 直接执行；edit 用 4 级模糊匹配（精确 → 换行归一 → Trim → 逐行去缩进），并强制唯一；同一轮的多个工具 Fork-Join 并发执行，按原顺序回填（独立性假设，不区分读写，无并发上限） |
+| 交互渠道 | 引擎只调 `Reporter` 接口的 4 个回调（思考 / 工具调用 / 工具结果 / 最终回复），终端和飞书是不同实现；飞书每条消息开一个 goroutine 跑一次全新的 Run（09 讲时还没有会话记忆） |
+| 提示词组装 | `PromptComposer` 每次 `run` 拼出 system prompt：代码里的核心身份和纪律 + 工作区 `AGENTS.md` + `.claw/skills/**/SKILL.md` 全部技能（全量注入，由模型按 description 自行判断何时适用） |
+| 会话与工作记忆 | 引擎无状态，历史存在 `Session`，全局 `SessionManager` 按 ID 管理（飞书用 chat_id），只在内存中；每轮只取最近 N 条（按条数截窗），并剔除窗口开头的孤儿工具结果 |
+| 上下文压缩 | 请求前按字符数估算，超阈值就规则降级：保护区（最近 6 条）外的长工具输出换成占位符、长推理折叠，保护区内的超长工具输出掐头去尾（首尾各 500）；不调模型，只压缩副本（最终版改为写回 session） |
+| 持久化记忆与计划 | 状态外部化：可选的 Plan Mode 只注入一段提示词（引擎不加代码），模型自己建 `PLAN.md` / `TODO.md`，每完成一步用 edit 打勾；文件已存在就续跑不覆盖。Harness 不校验、不提醒，没有跨任务的长期记忆 |
+| 错误自愈 | 工具 `is_error` 时按“工具名 + 报错关键字”匹配规则，在报错后追加 `[系统救援指南]`；不调模型、不自动重试（bash 非零退出不算 error，规则实际不触发） |
+| 防死循环 | 利用近因偏差，在决策前把提醒放到上下文末尾：`md5(工具名:参数)` 指纹，同一调用失败 3 次就追加一条 user 消息；只看每轮第一个调用，只提醒不刹车，没有最大轮次上限 |
+| 安全与审批 | Registry 上的 Middleware 链，拒绝即返回 is_error 的拦截理由；默认 YOLO，正则黑名单命中高危 bash 后挂起线程，飞书回复 `approve/reject <tool_call_id>` 决定放行（无超时、无审批人鉴权、无沙箱） |
+| 多智能体 | Subagent 就是一个普通工具 `spawn_subagent`：在全新上下文里跑受限子循环（只读注册表 read_file + bash、最多 10 轮、不走 Thinking），主 Agent 阻塞等待，只拿回文字总结；同一轮多个委派会被线程池并行执行，但没有异步、取消和汇报长度限制 |
