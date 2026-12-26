@@ -39,7 +39,7 @@ Claude Code（`src/Tool.ts`）的 Tool 接口除了 `name / inputSchema(zod) / p
 
 > 一个有意思的点：Glob / Grep 被去掉，说明 Claude Code 在“搜索”这件事上也回到了课程“bash 万能”的思路。前提是 shell 里的搜索命令本身够快、够可控。
 
-## 3. 延迟加载：ToolSearch（对应对比问题 8）
+## 3. 延迟加载：ToolSearch
 
 `src/tools/ToolSearchTool/prompt.ts` 的 `isDeferredTool()`：
 
@@ -111,7 +111,7 @@ findActualString(file, old):
 - 按文件路径**动态发现和激活 Skill**（编辑某目录下的文件可能激活对应的 Skill）。
 - 返回给模型的只有一句“updated successfully”；如果用户在确认框里改过 diff，会额外告诉模型“用户修改了你的提议”。结构化 patch 只用于 UI 展示。
 
-## 5. Read（对应对比问题 9）
+## 5. Read
 
 `src/tools/FileReadTool/`：
 
@@ -122,7 +122,7 @@ findActualString(file, old):
 - `maxResultSizeChars: Infinity`：Read 自己控制大小，不走通用的落盘机制。
 - 读取后写入 `readFileState`，供 Edit / Write 检查（见 4.2）。
 
-## 6. Bash（对应对比问题 3、5）
+## 6. Bash
 
 | 项目 | 课程 | Claude Code v2.1.88 |
 |---|---|---|
@@ -133,7 +133,7 @@ findActualString(file, old):
 | 只读判断 | 无 | `isReadOnly()` 解析命令（含复合命令、`cd`），只读命令可以免确认、可以并行 |
 | 安全 | YOLO | `bashSecurity.ts`、`pathValidation.ts`、`sedValidation.ts`、`destructiveCommandWarning.ts`、`shouldUseSandbox.ts` 等十几个文件做命令级的权限和沙箱判断 |
 
-## 7. 执行流水线（对应对比问题 4、5、6）
+## 7. 执行流水线
 
 `src/services/tools/toolExecution.ts` 的 `checkPermissionsAndCallTool()`，一次工具调用依次经过：
 
