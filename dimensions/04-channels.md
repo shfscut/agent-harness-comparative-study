@@ -1,6 +1,6 @@
 # 维度 4：交互渠道与 Reporter
 
-> 对应课程：09｜飞书集成：接入飞书机器人的事件流（22 讲学完后补充）
+> 对应课程：09｜飞书集成：接入飞书机器人的事件流
 > 代码：[`engine/reporter.py`](../harness/src/tiny_claw/engine/reporter.py)、[`feishu/bot.py`](../harness/src/tiny_claw/feishu/bot.py)、[`agentops.py`](../harness/src/tiny_claw/agentops.py)
 > 来源：依据第 09 讲正文；其中飞书 SDK 接入代码几段没读到，改用 Python 最终版代码对照。
 
@@ -45,7 +45,7 @@ flowchart LR
 ```
 
 1. **收到消息就开一个新线程**。Agent 可能要跑几分钟，而飞书的请求需要尽快得到响应，所以主线程立即返回，任务在后台线程里跑。
-2. **按 `chat_id` 取回这个群的对话历史**。第 09 讲时还没有这一步，每条消息都是全新的任务，用户说“在刚才那个文件末尾加一行”，它不知道“刚才”是什么。加入 [Session](06-session-memory.md) 之后才能接着聊。
+2. **按 `chat_id` 取回这个群的对话历史**。第 09 讲时还没有这一步，每条消息都是全新的任务，用户说“在刚才那个文件末尾加一行”，它不知道“刚才”是什么。加入 [Session](06-session-memory.md) 之后才能接着聊。多个群同时使用时怎么互不影响，见[服务端运行](16-agentops.md)。
 3. **过程通过 Reporter 发回同一个群**，用户就能看到它正在做什么。
 
 ## 主要局限

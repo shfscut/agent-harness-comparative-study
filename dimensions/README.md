@@ -12,7 +12,7 @@
 | 1 | [Agent 主循环](01-agent-loop.md) | 02, 03 | ✅ |
 | 2 | [模型适配层](02-model-provider.md) | 04 | ✅ |
 | 3 | [工具系统](03-tools.md) | 05, 06, 07, 08 | ✅ |
-| 4 | [交互渠道与 Reporter](04-channels.md) | 09（22 待补充） | 🟡 |
+| 4 | [交互渠道与 Reporter](04-channels.md) | 09 | ✅ |
 | 5 | [提示词组装（AGENTS.md / Skills）](05-prompt-composer.md) | 10 | ✅ |
 | 6 | [会话与工作记忆](06-session-memory.md) | 11 | ✅ |
 | 7 | [上下文压缩](07-context-compaction.md) | 12 | ✅ |
@@ -24,5 +24,6 @@
 | 13 | [可观测性（成本、Tracing）](13-observability.md) | 18, 19 | ✅ |
 | 14 | [评估（Benchmark）](14-evaluation.md) | 20 | ✅ |
 | 15 | [装配与端到端运行](15-assembly.md) | 21 | ✅ |
+| 16 | [服务端运行（AgentOps）](16-agentops.md) | 22 | ✅ |
 
 ✅ 已完成　🟡 部分完成　⏳ 待学习

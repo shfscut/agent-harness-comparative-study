@@ -42,7 +42,7 @@ comparisons/   按 Agent 分目录的对比笔记，文件名和 dimensions/ 对
 | | 19 洞察黑盒：Tracing 复盘决策路径 | [可观测性](dimensions/13-observability.md) | ✅ |
 | | 20 科学度量：Benchmark 自动化评估 | [评估](dimensions/14-evaluation.md) | ✅ |
 | 第六章 端到端实战串讲 | 21 拼装完整 CLI 引擎 | [装配与端到端运行](dimensions/15-assembly.md) | ✅ |
-| | 22 AgentOps 小助手：飞书中的日志分析与故障修复审批 | 交互渠道 / 安全与审批 | ⏳ |
+| | 22 AgentOps 小助手：飞书中的日志分析与故障修复审批 | [服务端运行](dimensions/16-agentops.md) | ✅ |
 
 ## 课程基准速览（随学习进度更新）
 
@@ -64,3 +64,4 @@ comparisons/   按 Agent 分目录的对比笔记，文件名和 dimensions/ 对
 | 可观测性 | `CostTracker` 装饰 Provider：每次调用记录耗时、Token 和费用，累加到 Session，引擎无感知，子智能体自动并入；只记录不限额。Tracing 用 `contextvars` 把任务 → 轮次 → 模型 / 工具记成 Span 树，结束时存成 JSON；不含提示词、回复和 Token |
 | 评估 | 每道题 = 准备脚本 + 任务指令 + 校验脚本；在新目录里用真实引擎跑，校验脚本退出码为 0 才算通过，汇总成功率和成本；每题只跑一次，不看过程 |
 | 装配 | 引擎只管循环，模型、工具、审批、输出都由入口传入；CLI、Benchmark、飞书三个入口共用同一个引擎。CLI 默认开 Plan 模式、无审批；会话只在内存里，跨进程续跑只能靠 `PLAN.md` / `TODO.md` |
+| 服务端运行 | 飞书机器人常驻服务器：模型和工具共用，Session 按群隔离，引擎和 Reporter 每条消息新建；用 `contextvars` 把审批请求送回发起的群。查看类操作直接执行，改动类操作等人批准；运维知识写在 `AGENTS.md` 和 Skill 里 |
