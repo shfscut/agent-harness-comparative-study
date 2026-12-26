@@ -40,8 +40,8 @@ comparisons/   按 Agent 分目录的对比笔记，文件名和 dimensions/ 对
 | | 17 任务委派：Subagent 隔离上下文 | [多智能体](dimensions/12-multi-agent.md) | ✅ |
 | 第五章 可观测性与科学度量 | 18 成本与状态追踪：Token 与耗时 | [可观测性](dimensions/13-observability.md) | ✅ |
 | | 19 洞察黑盒：Tracing 复盘决策路径 | [可观测性](dimensions/13-observability.md) | ✅ |
-| | 20 科学度量：Benchmark 自动化评估 | 评估 | ⏳ |
-| 第六章 端到端实战串讲 | 21 拼装完整 CLI 引擎 | 交互渠道 | ⏳ |
+| | 20 科学度量：Benchmark 自动化评估 | [评估](dimensions/14-evaluation.md) | ✅ |
+| 第六章 端到端实战串讲 | 21 拼装完整 CLI 引擎 | [装配与端到端运行](dimensions/15-assembly.md) | ✅ |
 | | 22 AgentOps 小助手：飞书中的日志分析与故障修复审批 | 交互渠道 / 安全与审批 | ⏳ |
 
 ## 课程基准速览（随学习进度更新）
@@ -62,3 +62,5 @@ comparisons/   按 Agent 分目录的对比笔记，文件名和 dimensions/ 对
 | 安全与审批 | Registry 上的 Middleware 链，拒绝即返回 is_error 的拦截理由；本地 CLI 直接执行，飞书入口对写文件、改文件和命中正则黑名单的 bash 挂起线程，等人回复 `approve/reject <id>`（无超时、无审批人鉴权、无沙箱） |
 | 多智能体 | Subagent 就是一个普通工具 `spawn_subagent`：在全新上下文里跑受限子循环（只读注册表 read_file + bash、最多 10 轮、不走 Thinking），主 Agent 阻塞等待，只拿回文字总结；同一轮多个委派会被线程池并行执行，但没有异步、取消和汇报长度限制 |
 | 可观测性 | `CostTracker` 装饰 Provider：每次调用记录耗时、Token 和费用，累加到 Session，引擎无感知，子智能体自动并入；只记录不限额。Tracing 用 `contextvars` 把任务 → 轮次 → 模型 / 工具记成 Span 树，结束时存成 JSON；不含提示词、回复和 Token |
+| 评估 | 每道题 = 准备脚本 + 任务指令 + 校验脚本；在新目录里用真实引擎跑，校验脚本退出码为 0 才算通过，汇总成功率和成本；每题只跑一次，不看过程 |
+| 装配 | 引擎只管循环，模型、工具、审批、输出都由入口传入；CLI、Benchmark、飞书三个入口共用同一个引擎。CLI 默认开 Plan 模式、无审批；会话只在内存里，跨进程续跑只能靠 `PLAN.md` / `TODO.md` |

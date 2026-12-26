@@ -8,17 +8,23 @@
 - **成本追踪（18 讲）回答“花了多少”**：给 Provider 套一层 `CostTracker`，每次调用模型都记下耗时、Token 和费用，累加到 Session。
 - **Tracing（19 讲）回答“过程是怎样的”**：把一次任务记成一棵树（任务 → 轮次 → 模型调用 / 工具执行），结束时存成 JSON，供事后复盘。
 
+两者互相补充：前者只有总数，知道贵了但不知道贵在哪一步；后者能看到每一步，但不记录费用。
+
 ## 一、成本追踪
 
 ### 为什么需要
 
-Agent 会自己循环，一个任务要调很多次模型，而且每一轮都重发历史，越跑越贵。不记录，就不知道钱和时间花在哪，也无法判断上下文压缩等优化有没有用。
+用户只说了一句话，Agent 却可能在背后调用模型几十次，而且每一轮都要重发之前的历史，越往后每次越贵。不记录，就不知道钱和时间花在哪，也无法判断上下文压缩这类优化到底有没有用。
 
 ### 为什么放在 Provider 层
 
-引擎里有 3 处调用模型：Thinking、Action、子智能体。它们都走同一个 `self.provider`，所以**在这里拦一次就全覆盖**，不用在每处重复写计时和计费代码。
+引擎里有 3 处会调用模型：Thinking、Action 和子智能体。如果在每一处都写一遍计时和计费，既重复，以后新增调用时又容易漏掉。
+
+而这 3 处最终都调用同一个 `self.provider.generate()`。所以**在这里拦一次就全覆盖**，引擎的代码一行都不用改。
 
 ### 怎么实现
+
+做法是写一个 `CostTracker`，它和真实的 Provider 有同样的 `generate()` 方法。引擎以为自己在调用模型，实际上先经过了它：
 
 ```mermaid
 flowchart LR
@@ -29,21 +35,21 @@ flowchart LR
     B -->|"原样返回"| A
 ```
 
-1. **Provider 提取用量**：把各家 API 的 `usage` 统一成 `Usage(输入, 输出)`，挂在返回的 `Message` 上。
-2. **CostTracker 计算**：它也实现 `LLMProvider` 接口，所以能直接替换真实 Provider。
+1. **真实 Provider 提取用量**。模型 API 的回复里带有这次用了多少 Token，但各家字段名不同，所以由 Provider 统一成 `Usage(输入, 输出)`，挂在返回的 `Message` 上。
+2. **CostTracker 计时并算钱**，然后把回复原样交还给引擎：
 
    ```python
    def generate(self, messages, tools):
        start = time.monotonic()
        resp = self.next_provider.generate(messages, tools)    # 调用真实模型
        latency = time.monotonic() - start
-       cost = (输入 * 输入单价 + 输出 * 输出单价) / 1_000_000
+       cost = (输入 * 输入单价 + 输出 * 输出单价) / 1_000_000    # 单价按每百万 Token 计
        self.session.record_usage(输入, 输出, cost)
        return resp                                            # 原样返回
    ```
 
-3. **Session 记账**：加锁累加，因为并发的子智能体会同时记账。
-4. **装配时套上**：`AgentEngine(CostTracker(real_provider, model_name, session), ...)`。
+3. **Session 累加**。一次任务的多次调用要加在一起，才知道总共花了多少。累加时要加锁，因为并发的子智能体会同时记账。
+4. **装配时套上**：`AgentEngine(CostTracker(real_provider, model_name, session), ...)`。不想统计，直接传真实的 Provider 即可。
 
 ### 主要局限
 
@@ -55,45 +61,54 @@ flowchart LR
 
 ### 为什么需要
 
-Agent 跑了 15 轮后说“我修不好”。终端日志是平铺的，并发工具的输出还会交错，看不出它从哪一步跑偏、哪个工具拖慢了整体。需要一份**带层级和耗时的记录**。
+假设 Agent 跑了 15 轮，最后说“我修不好”。想知道它从哪一步开始走偏，只能翻终端日志，但日志是一行行平铺的，并发执行的工具输出还会混在一起，很难看出哪条属于哪一轮。所以需要一份**带层级和耗时的记录**。
 
 ### 为什么是树
 
-Agent 的执行本来就是一层套一层，记成树就能直接还原过程。每个节点叫一个 **Span**，记录名称、起止时间、属性和子节点：
+Agent 的执行本来就是一层套一层：一个任务包含多轮，每一轮包含一次模型调用和若干次工具执行。记成树，正好能还原这个结构。每个节点叫一个 **Span**，记录名称、起止时间、属性和子节点。
+
+下面是第 21 讲一次真实运行的一部分：
 
 ```
-Agent.Run                    1365 ms
-├── Turn-1                   1100 ms   context_message_count=2
-│   ├── LLM.Action             55 ms
-│   ├── Tool.Execute         1045 ms   bash，参数，输出前 100 字
-│   └── Tool.Execute            0 ms   read_file（和 bash 并发执行）
-└── Turn-2 ...
+Agent.Run                  63312 ms
+├── ……
+├── Turn-8                 18102 ms   context_message_count=18
+│   ├── LLM.Action          3330 ms
+│   ├── Tool.Execute           3 ms   edit_file，更新 TODO.md
+│   └── Tool.Execute       14770 ms   bash，连跑 10 次 go run -race
+└── ……
 ```
 
-一眼能看出：这一轮慢在 `bash`，不在模型。（用假模型实跑的结果，模型耗时不代表真实情况。）
+一眼就能看出：这一轮的 18 秒，大部分花在跑测试上，不是模型慢。
 
 ### 怎么实现
 
-1. **自动找到父节点**：用 `contextvars` 存“当前 Span”。新 Span 挂到它下面，再把自己设为当前；结束时恢复。这样不用层层传参数。
+难点在于，每个新节点要知道自己该挂在谁下面。最直接的办法是把父节点当参数一层层传下去，但这样从引擎到工具，每个函数都要多一个参数。
 
-   ```python
-   @contextmanager
-   def start_span(name):
-       span = Span(name)
-       parent = _current_span.get()
-       if parent is not None:
-           parent._add_child(span)          # 加锁，因为并发工具会同时挂载
-       token = _current_span.set(span)
-       try:
-           yield span
-       finally:                             # 出错也会记录耗时
-           span.end_span()
-           _current_span.reset(token)
-   ```
+**1. 用“当前 Span”自动找到父节点。** 课程用 `contextvars` 保存当前所在的节点，它类似一个随执行流程走的变量，不用传参也能读到。新建节点时，先挂到当前节点下面，再把自己设为当前节点；结束时恢复成原来的：
 
-2. **只在关键边界埋点**：任务、轮次、Thinking、Action（`engine/loop.py`）和工具执行（`Registry.execute`）。
-3. **并发工具要带上上下文**：线程池的线程不会继承 `contextvars`，所以提交任务时用 `copy_context().run(...)`，工具的 Span 才能挂到所属轮次下。
-4. **结束时导出**：`finally` 里写入 `.claw/traces/trace_<会话>_<时间戳>.json`，任务失败也会留下记录。
+```python
+@contextmanager
+def start_span(name):
+    span = Span(name)
+    parent = _current_span.get()
+    if parent is not None:
+        parent._add_child(span)          # 加锁，因为并发工具会同时挂载
+    token = _current_span.set(span)
+    try:
+        yield span
+    finally:                             # 出错也会记录耗时
+        span.end_span()
+        _current_span.reset(token)
+```
+
+使用时只要写 `with start_span("Turn-8"):`，里面发生的事就会自动成为它的子节点。
+
+**2. 只在关键位置记录**：任务、轮次、Thinking、Action 和工具执行。记得太细，反而看不清。
+
+**3. 并发工具要额外处理。** 线程池里的线程不会自动带上 `contextvars`，它们不知道当前是哪一轮。所以提交任务时用 `copy_context().run(...)` 把当前状态复制过去，工具节点才能挂到正确的轮次下。
+
+**4. 结束时导出。** 写入 `.claw/traces/trace_<会话>_<时间戳>.json`。这一步放在 `finally` 里，因为失败的任务往往才最需要复盘。
 
 ### 主要局限
 

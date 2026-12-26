@@ -1,18 +1,40 @@
 # 维度 4：交互渠道与 Reporter
 
-> 对应课程：09｜飞书集成：接入飞书机器人的事件流（21、22 讲学完后补充）
+> 对应课程：09｜飞书集成：接入飞书机器人的事件流（22 讲学完后补充）
 > 代码：[`engine/reporter.py`](../harness/src/tiny_claw/engine/reporter.py)、[`feishu/bot.py`](../harness/src/tiny_claw/feishu/bot.py)、[`agentops.py`](../harness/src/tiny_claw/agentops.py)
 > 来源：依据第 09 讲正文；其中飞书 SDK 接入代码几段没读到，改用 Python 最终版代码对照。
 
 ## 一句话结论
 
-**引擎不直接 `print`，而是调用 `Reporter` 接口的 4 个回调。终端和飞书只是两种不同的实现。**
+**引擎不直接打印过程，而是通知一个 `Reporter`：“我要调用工具了”“工具执行完了”。终端和飞书只是两种不同的 Reporter，所以换一个展示的地方不用改引擎。**
 
 ## 为什么需要
 
-引擎部署到服务器后，`print` 只会出现在服务器日志里，飞书用户什么都看不到。把输出抽成接口，换钉钉、Slack、WebUI 只需新写一个 Reporter，引擎不用改。
+前面几讲，引擎用 `print` 把过程打印在终端里。自己在本机用没有问题，但这一讲要让 Agent 在服务器上运行，由大家在飞书群里使用。这时 `print` 的内容只会出现在服务器日志里，群里的人什么都看不到，不知道它是在工作还是卡住了。
+
+最直接的改法是把 `print` 换成“发飞书消息”，但这样终端又不能用了，以后要接钉钉或网页还得再改一遍引擎。问题的根源是：引擎不该关心消息显示在哪里。
 
 ## 怎么实现
+
+### 第一步：把输出抽成接口
+
+一次任务里，用户关心的时刻只有四种，所以接口就是四个回调：
+
+```python
+class Reporter(ABC):
+    def on_thinking(self): ...                              # 开始思考
+    def on_tool_call(self, tool_name, args): ...            # 即将执行工具
+    def on_tool_result(self, tool_name, result, is_error): ...
+    def on_message(self, content): ...                      # 模型输出了文字
+```
+
+引擎在这四个时刻调用回调，怎么显示由具体的 Reporter 决定：`TerminalReporter` 打印到终端，`FeishuReporter` 调用飞书的发消息 API。不需要显示时传 `None` 即可，[Benchmark](14-evaluation.md) 就是这样做的。
+
+这里还有一个细节：**给人看的和给模型看的分开处理**。读一个大文件时，模型需要完整内容，人只想知道“读完了”。所以传给 Reporter 的结果只有前 200 个字符，飞书上更简单，成功时只显示“执行成功”；而放进上下文的结果不受影响。
+
+### 第二步：接入飞书
+
+终端程序是人启动一次，它跑一次。飞书则相反，是用户随时发消息过来，所以要有一个一直运行的 HTTP 服务来接收：
 
 ```mermaid
 flowchart LR
@@ -22,24 +44,14 @@ flowchart LR
     R -->|"发消息 API"| U
 ```
 
-1. **引擎在关键节点调用回调**：
-
-   ```python
-   class Reporter(ABC):
-       def on_thinking(self): ...                              # 开始思考
-       def on_tool_call(self, tool_name, args): ...            # 即将执行工具
-       def on_tool_result(self, tool_name, result, is_error): ...
-       def on_message(self, content): ...                      # 模型输出了文字
-   ```
-
-2. **给人看的和给模型看的分开**：传给 `on_tool_result` 的结果只留前 200 个字符，放进上下文的不受影响。飞书上，工具成功时只显示“执行成功”。
-3. **每条消息开一个线程**：Webhook 立即返回，不被长任务阻塞。
-4. **按 `chat_id` 取 [Session](06-session-memory.md)**：第 09 讲时每条消息都是全新任务，会“失忆”；最终版已能接着上文聊。
+1. **收到消息就开一个新线程**。Agent 可能要跑几分钟，而飞书的请求需要尽快得到响应，所以主线程立即返回，任务在后台线程里跑。
+2. **按 `chat_id` 取回这个群的对话历史**。第 09 讲时还没有这一步，每条消息都是全新的任务，用户说“在刚才那个文件末尾加一行”，它不知道“刚才”是什么。加入 [Session](06-session-memory.md) 之后才能接着聊。
+3. **过程通过 Reporter 发回同一个群**，用户就能看到它正在做什么。
 
 ## 主要局限
 
-- **同一工作区没有锁**：多条消息会同时跑多个任务，可能互相覆盖文件。
-- **不能取消任务，也没有流式输出**：用户只能等它跑完。
+- **同一工作区没有锁**：群里同时发三条指令，就有三个任务在同一个目录里改文件，可能互相覆盖。
+- **不能取消任务，也没有流式输出**：发现它做错了，也只能等它跑完。
 - **Python 版省略了飞书签名校验**：知道地址的人就能伪造消息，让 Agent 执行命令。
 
 ## 学习其他 Agent 时的对比问题
